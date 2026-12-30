@@ -41,7 +41,6 @@ class HangzhouRanqiDailyUsageSensor(CoordinatorEntity[HangzhouRanqiDataUpdateCoo
     _attr_device_class = SensorDeviceClass.GAS
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
-    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_translation_key = "daily_usage"
 
     def __init__(

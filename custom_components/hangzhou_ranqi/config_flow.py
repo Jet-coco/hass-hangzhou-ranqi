@@ -17,7 +17,16 @@ from .api import (
     HangzhouRanqiError,
     normalize_logged_in_user,
 )
-from .const import CONF_ADDRESS, CONF_LOGGED_IN_USER, CONF_USER_NUMBER, DOMAIN
+from .const import (
+    CONF_ADDRESS,
+    CONF_BACKFILL_DAYS,
+    CONF_LOGGED_IN_USER,
+    CONF_USER_NUMBER,
+    DEFAULT_BACKFILL_DAYS,
+    DOMAIN,
+    MAX_BACKFILL_DAYS,
+    MIN_BACKFILL_DAYS,
+)
 
 
 class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -61,6 +70,7 @@ class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             user_number = user_input[CONF_USER_NUMBER].strip()
             address = user_input[CONF_ADDRESS].strip()
             logged_in_user = normalize_logged_in_user(user_input[CONF_LOGGED_IN_USER])
+            backfill_days = int(user_input.get(CONF_BACKFILL_DAYS, DEFAULT_BACKFILL_DAYS))
 
             errors = await self._async_validate_credentials(
                 user_number,
@@ -76,6 +86,7 @@ class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_USER_NUMBER: user_number,
                         CONF_ADDRESS: address,
                         CONF_LOGGED_IN_USER: logged_in_user,
+                        CONF_BACKFILL_DAYS: backfill_days,
                     },
                 )
 
@@ -86,6 +97,13 @@ class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_USER_NUMBER): str,
                     vol.Required(CONF_ADDRESS): str,
                     vol.Required(CONF_LOGGED_IN_USER): str,
+                    vol.Required(
+                        CONF_BACKFILL_DAYS,
+                        default=DEFAULT_BACKFILL_DAYS,
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_BACKFILL_DAYS, max=MAX_BACKFILL_DAYS),
+                    ),
                 }
             ),
             errors=errors,
@@ -145,10 +163,12 @@ class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_number = entry.data[CONF_USER_NUMBER]
         current_address = entry.data[CONF_ADDRESS]
         current_cookie = entry.data.get(CONF_LOGGED_IN_USER, "")
+        current_backfill_days = int(entry.data.get(CONF_BACKFILL_DAYS, DEFAULT_BACKFILL_DAYS))
 
         if user_input is not None:
             address = user_input[CONF_ADDRESS].strip()
             logged_in_user = normalize_logged_in_user(user_input[CONF_LOGGED_IN_USER])
+            backfill_days = int(user_input.get(CONF_BACKFILL_DAYS, current_backfill_days))
             errors = await self._async_validate_credentials(
                 user_number,
                 address,
@@ -162,6 +182,7 @@ class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         **entry.data,
                         CONF_ADDRESS: address,
                         CONF_LOGGED_IN_USER: logged_in_user,
+                        CONF_BACKFILL_DAYS: backfill_days,
                     },
                     reason="reconfigure_successful",
                 )
@@ -172,6 +193,13 @@ class HangzhouRanqiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_ADDRESS, default=current_address): str,
                     vol.Required(CONF_LOGGED_IN_USER, default=current_cookie): str,
+                    vol.Required(
+                        CONF_BACKFILL_DAYS,
+                        default=current_backfill_days,
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_BACKFILL_DAYS, max=MAX_BACKFILL_DAYS),
+                    ),
                 }
             ),
             description_placeholders={"user_number": user_number},

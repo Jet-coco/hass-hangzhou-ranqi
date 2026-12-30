@@ -7,7 +7,8 @@
         "data": {
           "user_number": "用户编号",
           "address": "地址",
-          "logged_in_user": "logged_in_user Cookie"
+          "logged_in_user": "logged_in_user Cookie",
+          "backfill_days": "首次回填天数（1-365）"
         }
       },
       "reauth_confirm": {
@@ -22,7 +23,8 @@
         "description": "更新用户编号 {user_number} 的地址或 logged_in_user Cookie。",
         "data": {
           "address": "地址",
-          "logged_in_user": "logged_in_user Cookie"
+          "logged_in_user": "logged_in_user Cookie",
+          "backfill_days": "历史回填天数（1-365）"
         }
       }
     },

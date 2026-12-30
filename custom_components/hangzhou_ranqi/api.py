@@ -11,6 +11,8 @@ from aiohttp import ClientError, ClientResponseError, ClientSession
 from .const import (
     API_BASE_URL,
     COOKIE_LOGGED_IN_USER,
+    DEFAULT_REFRESH_DAYS,
+    MAX_BACKFILL_DAYS,
     QUERY_METER_DATE_PATH,
     USER_BASE_INFO_PATH,
 )
@@ -68,32 +70,51 @@ class HangzhouRanqiClient:
         today: date | None = None,
     ) -> HangzhouRanqiDailyUsage:
         """Fetch the latest daily usage row for this user."""
+        history = await self.async_get_usage_history(
+            days=DEFAULT_REFRESH_DAYS,
+            today=today,
+        )
+        return history[-1]
+
+    async def async_get_usage_history(
+        self,
+        days: int = DEFAULT_REFRESH_DAYS,
+        today: date | None = None,
+    ) -> list[HangzhouRanqiDailyUsage]:
+        """Fetch daily usage history for the last N days in ascending date order."""
+        safe_days = max(1, min(int(days), MAX_BACKFILL_DAYS))
         base_info = await self._async_get_user_base_info()
         meter_no = self._extract_meter_no(base_info)
         api_address = base_info.get("addrDes") or base_info.get("addrshortdes")
         address = str(api_address or self._configured_address)
 
-        rows = await self._async_get_daily_usage_rows(meter_no, today or date.today())
+        rows = await self._async_get_daily_usage_rows(
+            meter_no,
+            today or date.today(),
+            days=safe_days,
+        )
         if not rows:
             raise HangzhouRanqiError("No daily usage rows returned")
 
-        latest = max(rows, key=lambda row: str(row.get("useTime", "")))
+        by_date: dict[str, HangzhouRanqiDailyUsage] = {}
+        for row in rows:
+            try:
+                use_time = str(row["useTime"])
+                reading = float(row["reading"])
+                usage = float(row["usage"])
+            except (KeyError, TypeError, ValueError) as err:
+                raise HangzhouRanqiError("Daily usage row is missing expected fields") from err
 
-        try:
-            use_time = str(latest["useTime"])
-            reading = float(latest["reading"])
-            usage = float(latest["usage"])
-        except (KeyError, TypeError, ValueError) as err:
-            raise HangzhouRanqiError("Daily usage row is missing expected fields") from err
+            by_date[use_time] = HangzhouRanqiDailyUsage(
+                user_number=self._user_number,
+                address=address,
+                meter_no=meter_no,
+                use_time=use_time,
+                reading=reading,
+                usage=usage,
+            )
 
-        return HangzhouRanqiDailyUsage(
-            user_number=self._user_number,
-            address=address,
-            meter_no=meter_no,
-            use_time=use_time,
-            reading=reading,
-            usage=usage,
-        )
+        return [by_date[key] for key in sorted(by_date)]
 
     async def async_validate(self, today: date | None = None) -> None:
         """Validate user number, supported meter, and daily usage access."""
@@ -124,31 +145,50 @@ class HangzhouRanqiClient:
         self,
         meter_no: str,
         today: date,
+        days: int = DEFAULT_REFRESH_DAYS,
     ) -> list[dict[str, Any]]:
-        start_day = today - timedelta(days=7)
-        payload = await self._async_get_json(
-            QUERY_METER_DATE_PATH,
-            {
-                "userNo": self._user_number,
-                "meterNo": meter_no,
-                "startTime": start_day.isoformat(),
-                "endTime": today.isoformat(),
-                "limit": "7",
-            },
-        )
-        status = str(payload.get("status"))
-        if status in ("401", "403"):
-            raise HangzhouRanqiAuthError(
-                str(payload.get("message") or "Invalid logged_in_user cookie")
+        start_day = today - timedelta(days=days)
+        limit = str(days)
+        collected: list[dict[str, Any]] = []
+        page = 1
+        total_pages = 1
+        max_pages = 60
+
+        while page <= total_pages and page <= max_pages:
+            payload = await self._async_get_json(
+                QUERY_METER_DATE_PATH,
+                {
+                    "userNo": self._user_number,
+                    "meterNo": meter_no,
+                    "startTime": start_day.isoformat(),
+                    "endTime": today.isoformat(),
+                    "limit": limit,
+                    "page": str(page),
+                },
             )
-        if status != "200":
-            raise HangzhouRanqiError(str(payload.get("message") or "Unable to fetch daily usage"))
+            status = str(payload.get("status"))
+            if status in ("401", "403"):
+                raise HangzhouRanqiAuthError(
+                    str(payload.get("message") or "Invalid logged_in_user cookie")
+                )
+            if status != "200":
+                raise HangzhouRanqiError(
+                    str(payload.get("message") or "Unable to fetch daily usage")
+                )
 
-        data = payload.get("data")
-        if not isinstance(data, list):
-            raise HangzhouRanqiError("Daily usage response did not contain a data list")
+            data = payload.get("data")
+            if not isinstance(data, list):
+                raise HangzhouRanqiError("Daily usage response did not contain a data list")
 
-        return [row for row in data if isinstance(row, dict)]
+            collected.extend(row for row in data if isinstance(row, dict))
+
+            try:
+                total_pages = int(payload.get("pages") or 1)
+            except (TypeError, ValueError):
+                total_pages = 1
+            page += 1
+
+        return collected
 
     async def _async_get_json(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         if not self._logged_in_user:
