@@ -6,11 +6,17 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import HangzhouRanqiClient, HangzhouRanqiDailyUsage, HangzhouRanqiError
+from .api import (
+    HangzhouRanqiAuthError,
+    HangzhouRanqiClient,
+    HangzhouRanqiDailyUsage,
+    HangzhouRanqiError,
+)
 from .const import (
     CONF_ADDRESS,
     CONF_LOGGED_IN_USER,
@@ -44,5 +50,7 @@ class HangzhouRanqiDataUpdateCoordinator(DataUpdateCoordinator[HangzhouRanqiDail
         """Fetch data from the API."""
         try:
             return await self.client.async_get_latest_usage(dt_util.now().date())
+        except HangzhouRanqiAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
         except HangzhouRanqiError as err:
             raise UpdateFailed(str(err)) from err
